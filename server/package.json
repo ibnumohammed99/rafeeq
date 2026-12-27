@@ -1,0 +1,14 @@
+{
+  "name": "rafeeq-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend API for Rafeeq Islamic productivity and ibadah planner",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}
