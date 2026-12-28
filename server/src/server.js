@@ -1,8 +1,8 @@
 const app = require("./app");
+const env = require("./config/env");
 
-const PORT = process.env.PORT || 5000;
-
-app.listen(PORT, () => {
-  console.log(`Rafeeq API is running on port ${PORT}`);
-  console.log(`Health check: http://localhost:${PORT}/api/health`);
+app.listen(env.port, () => {
+  console.log(`Rafeeq API is running on port ${env.port}`);
+  console.log(`Environment: ${env.nodeEnv}`);
+  console.log(`Health check: http://localhost:${env.port}/api/health`);
 });
