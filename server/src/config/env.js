@@ -23,11 +23,19 @@ try {
   throw new Error("Invalid CLIENT_URL configuration.");
 }
 
+// Validate MONGODB_URI
+const mongodbUri = process.env.MONGODB_URI;
+
+if (!mongodbUri || !mongodbUri.startsWith("mongodb")) {
+  throw new Error("Invalid or missing MONGODB_URI configuration.");
+}
+
 // Centralized environment configuration
 const env = {
   nodeEnv: process.env.NODE_ENV || "development",
   port,
   clientUrl,
+  mongodbUri,
 };
 
 module.exports = env;
