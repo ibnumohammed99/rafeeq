@@ -1,8 +1,17 @@
 const express = require("express");
+const cors = require("cors");
 
+const env = require("./config/env");
 const healthRoutes = require("./routes/health.routes");
 
 const app = express();
+
+// CORS configuration
+app.use(
+  cors({
+    origin: env.clientUrl,
+  }),
+);
 
 // Global middleware
 app.use(express.json());
