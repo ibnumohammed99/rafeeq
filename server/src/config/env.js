@@ -30,12 +30,20 @@ if (!mongodbUri || !mongodbUri.startsWith("mongodb")) {
   throw new Error("Invalid or missing MONGODB_URI configuration.");
 }
 
+// Validate ACCESS_TOKEN_SECRET
+const accessTokenSecret = process.env.ACCESS_TOKEN_SECRET;
+
+if (!accessTokenSecret || accessTokenSecret.length < 64) {
+  throw new Error("ACCESS_TOKEN_SECRET must contain at least 64 characters.");
+}
+
 // Centralized environment configuration
 const env = {
   nodeEnv: process.env.NODE_ENV || "development",
   port,
   clientUrl,
   mongodbUri,
+  accessTokenSecret,
 };
 
 module.exports = env;
