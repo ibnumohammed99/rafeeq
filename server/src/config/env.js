@@ -18,7 +18,14 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
 
 try {
-  new URL(clientUrl);
+  const parsedClientUrl = new URL(clientUrl);
+
+  if (
+    parsedClientUrl.origin !== clientUrl ||
+    !["http:", "https:"].includes(parsedClientUrl.protocol)
+  ) {
+    throw new Error();
+  }
 } catch {
   throw new Error("Invalid CLIENT_URL configuration.");
 }
@@ -37,6 +44,19 @@ if (!accessTokenSecret || accessTokenSecret.length < 64) {
   throw new Error("ACCESS_TOKEN_SECRET must contain at least 64 characters.");
 }
 
+// Validate CSRF_TOKEN_SECRET
+const csrfTokenSecret = process.env.CSRF_TOKEN_SECRET;
+
+if (!csrfTokenSecret || csrfTokenSecret.length < 64) {
+  throw new Error("CSRF_TOKEN_SECRET must contain at least 64 characters.");
+}
+
+if (csrfTokenSecret === accessTokenSecret) {
+  throw new Error(
+    "CSRF_TOKEN_SECRET must be different from ACCESS_TOKEN_SECRET.",
+  );
+}
+
 // Centralized environment configuration
 const env = {
   nodeEnv: process.env.NODE_ENV || "development",
@@ -44,6 +64,7 @@ const env = {
   clientUrl,
   mongodbUri,
   accessTokenSecret,
+  csrfTokenSecret,
 };
 
 module.exports = env;

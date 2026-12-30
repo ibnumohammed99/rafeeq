@@ -2,7 +2,9 @@ const express = require("express");
 const { rateLimit } = require("express-rate-limit");
 
 const authController = require("../controllers/auth.controller");
+
 const authMiddleware = require("../middleware/auth.middleware");
+const csrfMiddleware = require("../middleware/csrf.middleware");
 const validate = require("../middleware/validate.middleware");
 
 const { registerSchema, loginSchema } = require("../validators/auth.validator");
@@ -45,7 +47,8 @@ const refreshLimiter = rateLimit({
   },
 });
 
-// Register a new account
+// Register a new account.
+// Origin validation is applied globally.
 router.post(
   "/register",
   registrationLimiter,
@@ -53,7 +56,8 @@ router.post(
   authController.register,
 );
 
-// Authenticate an existing account
+// Authenticate an existing user.
+// Origin validation is applied globally.
 router.post(
   "/login",
   loginLimiter,
@@ -61,14 +65,18 @@ router.post(
   authController.login,
 );
 
-// Refresh authentication tokens
-// No access-token middleware: the access token may have expired.
+// Refresh authentication tokens.
+// CSRF validation will be performed inside the refresh service.
 router.post("/refresh", refreshLimiter, authController.refresh);
 
-// Get the currently authenticated user
+// Get the currently authenticated user.
 router.get("/me", authMiddleware, authController.getMe);
 
-// Log out the current user
-router.post("/logout", authMiddleware, authController.logout);
+// Obtain the session-bound CSRF token.
+router.get("/csrf-token", authMiddleware, authController.getCsrfToken);
+
+// Log out the current user.
+// Authentication must run before CSRF validation.
+router.post("/logout", authMiddleware, csrfMiddleware, authController.logout);
 
 module.exports = router;

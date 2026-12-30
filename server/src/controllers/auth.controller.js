@@ -6,6 +6,8 @@ const {
   clearAuthCookies,
 } = require("../utils/cookies");
 
+const { generateCsrfToken } = require("../utils/csrf");
+
 // Register a new user.
 const register = async (req, res) => {
   const { name, email, password } = req.body;
@@ -62,6 +64,21 @@ const getMe = async (req, res) => {
   });
 };
 
+// Generate a CSRF token for the authenticated session.
+const getCsrfToken = async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.set("Pragma", "no-cache");
+
+  const csrfToken = generateCsrfToken(String(req.auth.sessionId));
+
+  res.status(200).json({
+    success: true,
+    data: {
+      csrfToken,
+    },
+  });
+};
+
 // Log out the current user.
 const logout = async (req, res) => {
   await authService.logout({
@@ -88,7 +105,10 @@ const refresh = async (req, res) => {
     });
   }
 
-  const tokens = await authService.refresh(refreshToken);
+  const tokens = await authService.refresh({
+    refreshToken,
+    csrfToken: req.get("X-CSRF-Token"),
+  });
 
   // Replace both authentication cookies.
   setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
@@ -103,6 +123,7 @@ module.exports = {
   register,
   login,
   getMe,
+  getCsrfToken,
   logout,
   refresh,
 };

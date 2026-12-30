@@ -5,6 +5,8 @@ const cookieParser = require("cookie-parser");
 
 const env = require("./config/env");
 
+const validateOrigin = require("./middleware/origin.middleware");
+
 const healthRoutes = require("./routes/health.routes");
 const authRoutes = require("./routes/auth.routes");
 
@@ -23,6 +25,9 @@ app.use(
     credentials: true,
   }),
 );
+
+// Validate origins for state-changing API requests.
+app.use("/api", validateOrigin);
 
 // Global middleware
 app.use(express.json({ limit: "10kb" }));

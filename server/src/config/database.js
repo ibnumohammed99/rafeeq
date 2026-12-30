@@ -1,20 +1,26 @@
 const mongoose = require("mongoose");
 const dns = require("dns");
-const env = require("./env");
 
-// Configure DNS resolvers for MongoDB SRV lookup
+// Configure DNS resolvers for MongoDB SRV lookup.
 dns.setServers(["1.1.1.1", "1.0.0.1"]);
 
-// Connect to MongoDB
-const connectDB = async () => {
-  try {
-    await mongoose.connect(env.mongodbUri);
-
-    console.log("MongoDB connected successfully.");
-  } catch (error) {
-    console.error("MongoDB connection failed:", error.message);
-    process.exit(1);
+// Connect to MongoDB.
+const connectDB = async (uri) => {
+  if (!uri || typeof uri !== "string") {
+    throw new Error("A valid MongoDB connection URI is required.");
   }
+
+  await mongoose.connect(uri);
+
+  console.log("MongoDB connected successfully.");
 };
 
-module.exports = connectDB;
+// Disconnect from MongoDB.
+const disconnectDB = async () => {
+  await mongoose.disconnect();
+};
+
+module.exports = {
+  connectDB,
+  disconnectDB,
+};

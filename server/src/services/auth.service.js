@@ -13,6 +13,8 @@ const {
   hashRefreshToken,
 } = require("../utils/tokens");
 
+const { verifyCsrfToken } = require("../utils/csrf");
+
 const REFRESH_TOKEN_IDLE_EXPIRY_DAYS = 7;
 const REFRESH_TOKEN_ABSOLUTE_EXPIRY_DAYS = 30;
 
@@ -21,6 +23,7 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const IDLE_EXPIRY_MS = REFRESH_TOKEN_IDLE_EXPIRY_DAYS * DAY_IN_MS;
 
 const INVALID_REFRESH_TOKEN_MESSAGE = "Invalid or expired refresh token.";
+const INVALID_CSRF_MESSAGE = "CSRF validation failed.";
 
 // Create a session and generate authentication tokens.
 const createAuthSession = async ({
@@ -179,7 +182,7 @@ const logout = async ({ sessionId, userId }) => {
 };
 
 // Rotate a refresh token and detect previously consumed tokens.
-const refresh = async (refreshToken) => {
+const refresh = async ({ refreshToken, csrfToken }) => {
   // Reject malformed tokens before database operations.
   if (
     typeof refreshToken !== "string" ||
@@ -203,131 +206,166 @@ const refresh = async (refreshToken) => {
   try {
     await mongoSession.withTransaction(
       async () => {
-        // Reset state if the transaction callback is retried.
+        // Reset state if MongoDB retries the transaction callback.
         result = null;
         replayDetected = false;
 
-        // Atomically consume the currently active refresh token.
-        const session = await Session.findOneAndUpdate(
-          {
-            tokenHash: oldTokenHash,
-            revokedAt: null,
-            expiresAt: {
-              $gt: now,
-            },
-            absoluteExpiresAt: {
-              $gt: now,
-            },
+        // Find the session without modifying it.
+        const activeSession = await Session.findOne({
+          tokenHash: oldTokenHash,
+          revokedAt: null,
+          expiresAt: {
+            $gt: now,
           },
-          [
+          absoluteExpiresAt: {
+            $gt: now,
+          },
+        }).session(mongoSession);
+
+        // Case 1: The refresh token belongs to an active session.
+        if (activeSession) {
+          // Verify CSRF before performing any database mutation.
+          if (!verifyCsrfToken(String(activeSession._id), csrfToken)) {
+            throw new AppError(INVALID_CSRF_MESSAGE, 403);
+          }
+
+          // Atomically consume the refresh token.
+          // The conditional filter protects against concurrent rotation.
+          const session = await Session.findOneAndUpdate(
             {
-              $set: {
-                tokenHash: newTokenHash,
-                lastUsedAt: now,
-
-                // Extend idle expiration without exceeding
-                // the original absolute expiration.
-                expiresAt: {
-                  $min: [
-                    {
-                      $add: [now, IDLE_EXPIRY_MS],
-                    },
-                    "$absoluteExpiresAt",
-                  ],
-                },
+              _id: activeSession._id,
+              tokenHash: oldTokenHash,
+              revokedAt: null,
+              expiresAt: {
+                $gt: now,
+              },
+              absoluteExpiresAt: {
+                $gt: now,
               },
             },
-          ],
-          {
-            new: true,
-            session: mongoSession,
-            updatePipeline: true,
-          },
-        );
-
-        // The supplied token is not currently active.
-        if (!session) {
-          const history = await RefreshTokenHistory.findOne({
-            tokenHash: oldTokenHash,
-          }).session(mongoSession);
-
-          if (history) {
-            // Revoke only the session associated with this token.
-            await Session.updateOne(
-              {
-                _id: history.session,
-                user: history.user,
-                revokedAt: null,
-              },
+            [
               {
                 $set: {
-                  revokedAt: now,
+                  tokenHash: newTokenHash,
+                  lastUsedAt: now,
+
+                  // Extend idle expiration without exceeding
+                  // the original absolute expiration.
+                  expiresAt: {
+                    $min: [
+                      {
+                        $add: [now, IDLE_EXPIRY_MS],
+                      },
+                      "$absoluteExpiresAt",
+                    ],
+                  },
                 },
               },
+            ],
+            {
+              new: true,
+              session: mongoSession,
+              updatePipeline: true,
+            },
+          );
+
+          // The conditional update may fail if the token was
+          // consumed concurrently. Check its history below.
+          if (session) {
+            // Confirm that the account still exists and is active.
+            const user = await User.findOne({
+              _id: session.user,
+              isActive: true,
+            }).session(mongoSession);
+
+            if (!user) {
+              // Revoke the session if its account is disabled.
+              await Session.updateOne(
+                {
+                  _id: session._id,
+                  tokenHash: newTokenHash,
+                  revokedAt: null,
+                },
+                {
+                  $set: {
+                    revokedAt: now,
+                  },
+                },
+                {
+                  session: mongoSession,
+                },
+              );
+
+              return;
+            }
+
+            // Preserve evidence of the consumed refresh token.
+            // Retain it until the original absolute expiration.
+            await RefreshTokenHistory.create(
+              [
+                {
+                  session: session._id,
+                  user: session.user,
+                  tokenHash: oldTokenHash,
+                  consumedAt: now,
+                  expiresAt: session.absoluteExpiresAt,
+                },
+              ],
               {
                 session: mongoSession,
               },
             );
 
-            replayDetected = true;
-          }
+            const accessToken = generateAccessToken({
+              userId: user._id,
+              sessionId: session._id,
+            });
 
-          return;
+            result = {
+              accessToken,
+              refreshToken: newRefreshToken,
+            };
+
+            return;
+          }
         }
 
-        // Confirm that the account still exists and is active.
-        const user = await User.findOne({
-          _id: session.user,
-          isActive: true,
+        // Case 2: The token is no longer active.
+        // It may have been consumed previously.
+        const history = await RefreshTokenHistory.findOne({
+          tokenHash: oldTokenHash,
+          expiresAt: {
+            $gt: now,
+          },
         }).session(mongoSession);
 
-        if (!user) {
-          // Revoke the session if its account is disabled.
-          await Session.updateOne(
-            {
-              _id: session._id,
-              tokenHash: newTokenHash,
-              revokedAt: null,
-            },
-            {
-              $set: {
-                revokedAt: now,
-              },
-            },
-            {
-              session: mongoSession,
-            },
-          );
-
+        if (!history) {
           return;
         }
 
-        // Preserve evidence of the consumed refresh token.
-        // Retain it until the original absolute expiration.
-        await RefreshTokenHistory.create(
-          [
-            {
-              session: session._id,
-              user: session.user,
-              tokenHash: oldTokenHash,
-              consumedAt: now,
-              expiresAt: session.absoluteExpiresAt,
+        // Verify CSRF before revoking a session due to replay.
+        if (!verifyCsrfToken(String(history.session), csrfToken)) {
+          throw new AppError(INVALID_CSRF_MESSAGE, 403);
+        }
+
+        // Revoke only the session associated with this consumed token.
+        await Session.updateOne(
+          {
+            _id: history.session,
+            user: history.user,
+            revokedAt: null,
+          },
+          {
+            $set: {
+              revokedAt: now,
             },
-          ],
+          },
           {
             session: mongoSession,
           },
         );
 
-        const accessToken = generateAccessToken({
-          userId: user._id,
-          sessionId: session._id,
-        });
-
-        result = {
-          accessToken,
-          refreshToken: newRefreshToken,
-        };
+        replayDetected = true;
       },
       {
         readConcern: {
@@ -343,7 +381,7 @@ const refresh = async (refreshToken) => {
     await mongoSession.endSession();
   }
 
-  // Throw after the transaction commits so replay revocation
+  // Throw after transaction commit so replay revocation
   // is not accidentally rolled back.
   if (replayDetected || !result) {
     throw new AppError(INVALID_REFRESH_TOKEN_MESSAGE, 401);
