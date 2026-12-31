@@ -200,6 +200,16 @@ const activityTemplateSchema = new mongoose.Schema(
   },
 );
 
+// Boolean activities represent a single completion state.
+activityTemplateSchema.pre("validate", function () {
+  if (this.unit === "boolean" && this.target !== 1) {
+    this.invalidate(
+      "target",
+      "Boolean activities must have a target of exactly 1.",
+    );
+  }
+});
+
 // Support efficient retrieval of a user's active activities.
 activityTemplateSchema.index({ user: 1, isActive: 1 });
 

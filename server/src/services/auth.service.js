@@ -168,7 +168,7 @@ const logout = async ({ sessionId, userId }) => {
       },
     },
     {
-      new: true,
+      returnDocument: "after",
     },
   );
 
@@ -263,7 +263,7 @@ const refresh = async ({ refreshToken, csrfToken }) => {
               },
             ],
             {
-              new: true,
+              returnDocument: "after",
               session: mongoSession,
               updatePipeline: true,
             },

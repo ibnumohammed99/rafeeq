@@ -1,6 +1,8 @@
 const express = require("express");
 const { rateLimit } = require("express-rate-limit");
 
+const env = require("../config/env");
+
 const authController = require("../controllers/auth.controller");
 
 const authMiddleware = require("../middleware/auth.middleware");
@@ -11,10 +13,14 @@ const { registerSchema, loginSchema } = require("../validators/auth.validator");
 
 const router = express.Router();
 
-// Registration rate limiter
+// Keep production limits strict while allowing integration tests
+// to create multiple independent test accounts.
+const registrationLimit = env.nodeEnv === "test" ? 100 : 5;
+
+// Registration rate limiter.
 const registrationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 5,
+  limit: registrationLimit,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {
@@ -23,7 +29,7 @@ const registrationLimiter = rateLimit({
   },
 });
 
-// Login rate limiter
+// Login rate limiter.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -35,7 +41,7 @@ const loginLimiter = rateLimit({
   },
 });
 
-// Refresh token rate limiter
+// Refresh token rate limiter.
 const refreshLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -66,7 +72,7 @@ router.post(
 );
 
 // Refresh authentication tokens.
-// CSRF validation will be performed inside the refresh service.
+// CSRF validation is performed inside the refresh service.
 router.post("/refresh", refreshLimiter, authController.refresh);
 
 // Get the currently authenticated user.

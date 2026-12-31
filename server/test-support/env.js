@@ -1,7 +1,7 @@
 const path = require("path");
 const dotenv = require("dotenv");
 
-// Prevent integration tests from overriding a production environment.
+// Never allow integration tests to run in production mode.
 if (process.env.NODE_ENV?.trim().toLowerCase() === "production") {
   throw new Error("Integration tests cannot run in production mode.");
 }
@@ -19,7 +19,6 @@ if (result.error) {
 // Read the dedicated test database URI.
 const mongodbTestUri = process.env.MONGODB_TEST_URI;
 
-// Require a dedicated test database.
 if (!mongodbTestUri) {
   throw new Error("MONGODB_TEST_URI is required for integration tests.");
 }
@@ -56,15 +55,21 @@ if (databaseName !== "rafeeq_test") {
 const accessTokenSecret = process.env.ACCESS_TOKEN_SECRET;
 const csrfTokenSecret = process.env.CSRF_TOKEN_SECRET;
 
-if (!accessTokenSecret || accessTokenSecret.length < 64) {
+if (
+  typeof accessTokenSecret !== "string" ||
+  Buffer.byteLength(accessTokenSecret, "utf8") < 64
+) {
   throw new Error(
-    "Test ACCESS_TOKEN_SECRET must contain at least 64 characters.",
+    "Test ACCESS_TOKEN_SECRET must contain at least 64 UTF-8 bytes.",
   );
 }
 
-if (!csrfTokenSecret || csrfTokenSecret.length < 64) {
+if (
+  typeof csrfTokenSecret !== "string" ||
+  Buffer.byteLength(csrfTokenSecret, "utf8") < 64
+) {
   throw new Error(
-    "Test CSRF_TOKEN_SECRET must contain at least 64 characters.",
+    "Test CSRF_TOKEN_SECRET must contain at least 64 UTF-8 bytes.",
   );
 }
 
